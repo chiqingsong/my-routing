@@ -268,6 +268,10 @@ const main = (config) => {
     } : { name, type: 'select', proxies: ['REJECT'] };
     config['proxy-groups'].push(dnsGroup);
   }
+  const directDoH = [
+    'https://dns.alidns.com/dns-query#DIRECT',
+    'https://doh.pub/dns-query#DIRECT'
+  ];
   // Keep the subscription's listener and Fake-IP compatibility filters.
   // Resolve proxy endpoints directly to avoid a DNS/proxy dependency loop.
   config.dns = {
@@ -276,24 +280,19 @@ const main = (config) => {
     'use-hosts': true, 'use-system-hosts': true, 'respect-rules': false,
     'enhanced-mode': 'fake-ip', 'fake-ip-range': '198.18.0.1/16',
     'default-nameserver': ['223.5.5.5', '119.29.29.29'],
-    'proxy-server-nameserver': [
-      'https://dns.alidns.com/dns-query#DIRECT',
-      'https://doh.pub/dns-query#DIRECT'
-    ],
+    'proxy-server-nameserver': [...directDoH],
     'proxy-server-nameserver-policy': {},
     nameserver: [
       'https://1.1.1.1/dns-query#' + dnsGroup.name,
       'https://8.8.8.8/dns-query#' + dnsGroup.name
     ],
     'nameserver-policy': {
-      'geosite:cn': [
-        'https://dns.alidns.com/dns-query#DIRECT',
-        'https://doh.pub/dns-query#DIRECT'
-      ]
+      'geosite:cn': [...directDoH]
     },
+    // Use local DoH when a direct connection needs the destination IP.
+    'direct-nameserver': [...directDoH], 'direct-nameserver-follow-policy': false,
     // Clear inherited resolver paths that could bypass this policy.
-    fallback: [], 'fallback-filter': {},
-    'direct-nameserver': [], 'direct-nameserver-follow-policy': false
+    fallback: [], 'fallback-filter': {}
   };
   return config;
 };
