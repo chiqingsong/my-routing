@@ -119,7 +119,7 @@ const main = (config) => {
       const tiers = primary ? [primary] : [];
       for (const [tier, candidates] of [[usStandardAuto, standard], [usMultiplierAuto, multiplier]]) {
         if (!candidates.length) continue;
-        autoGroups.push({ ...healthCheck, name: tier, type: 'url-test', proxies: candidates, tolerance: 0 });
+        autoGroups.push({ ...healthCheck, name: tier, type: 'url-test', proxies: candidates, tolerance: 50 });
         tiers.push(tier);
       }
       // Unknown labels remain available as manual picks.
