@@ -13,6 +13,7 @@ const main = (config) => {
     { name: 'X / Grok / Cursor', id: 'my-routing', file: 'X&Grok&Cursor.list', preferred: usSelector },
     { name: 'YouTube', id: 'my-routing-youtube', url: youtubeRules, preferred: originalYouTube ? undefined : paoluz, existing: originalYouTube },
     { name: googleGroup, preferred: usSelector },
+    { name: 'GitHub', id: 'my-routing-github', file: 'GitHub.list', preferred: usSelector },
     { name: 'Siri', id: 'my-routing-siri', file: 'Siri.list', preferred: usSelector },
     {
       name: 'Instagram', id: 'my-routing-instagram', url: metaCubeXRules + 'instagram.yaml',

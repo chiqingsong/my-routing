@@ -77,3 +77,27 @@ class UpdateRulesTests(unittest.TestCase):
         self.upstreams['https://example.com/two'] = 'include:another-file\n'
         with self.assertRaisesRegex(ValueError, 'two'):
             self.update()
+
+    def test_github_sync_keeps_explicit_service_hosts_and_excludes_npm_and_keywords(self):
+        github = self.output / 'GitHub.list'
+        github.write_text('# GitHub\nDOMAIN-SUFFIX,github.com\n')
+        self.config = {github.name: update_rules.RULE_LISTS[github.name]}
+        for _, url, _ in self.config[github.name]:
+            self.upstreams[url] = (
+                'DOMAIN-SUFFIX,github.com\n'
+                'DOMAIN-SUFFIX,githubcopilot.com\n'
+                'DOMAIN,productionresultssa0.blob.core.windows.net\n'
+                'DOMAIN-SUFFIX,atom.io\n'
+                'DOMAIN-SUFFIX,npm.community\n'
+                'DOMAIN-SUFFIX,npmjs.com\n'
+                'DOMAIN-SUFFIX,npmjs.org\n'
+                'DOMAIN,registry.npmjs.org\n'
+                'DOMAIN-KEYWORD,github\n'
+            )
+        self.update()
+        _, _, rules = update_rules.read_local(github)
+        self.assertEqual(set(rules), {
+            'DOMAIN-SUFFIX,github.com',
+            'DOMAIN-SUFFIX,githubcopilot.com',
+            'DOMAIN,productionresultssa0.blob.core.windows.net',
+        })

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preview or stage upstream updates to the X / Grok / Cursor and Siri lists."""
+"""Preview or stage upstream routing rule updates."""
 
 import argparse
 import ipaddress
@@ -19,6 +19,9 @@ RULE_LISTS = {
         ('ddgksf2013/AppleIntelligence', RAW + 'ddgksf2013/Filter/master/AppleIntelligence.list', 'classical'),
         ('RocM301/Apple-AI', RAW + 'RocM301/Apple-Rule/main/Apple-AI.list', 'classical'),
     ),
+    'GitHub.list': (
+        ('MetaCubeX/GitHub', RAW + 'MetaCubeX/meta-rules-dat/meta/geo/geosite/classical/github.list', 'classical'),
+    ),
 }
 
 KEEP = '# Keep: '
@@ -26,6 +29,7 @@ SOURCES = '# Rule sources: '
 DOMAIN_LABEL = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?')
 KEYWORD = re.compile(r'[a-z0-9._-]+')
 DLC_TYPES = {'domain': 'DOMAIN-SUFFIX', 'full': 'DOMAIN', 'keyword': 'DOMAIN-KEYWORD'}
+GITHUB_EXCLUDED_DOMAINS = ('atom.io', 'npm.community', 'npmjs.com', 'npmjs.org')
 
 
 def classical_rule(line):
@@ -70,6 +74,13 @@ def parse_upstream(body, syntax):
     if not rules:
         raise ValueError('No rules in source')
     return rules
+
+
+def github_rule(rule):
+    kind, host, *_ = rule.split(',')
+    return kind in {'DOMAIN', 'DOMAIN-SUFFIX'} and not any(
+        host == domain or host.endswith('.' + domain) for domain in GITHUB_EXCLUDED_DOMAINS
+    )
 
 
 def download(url):
@@ -118,6 +129,10 @@ def update(output_dir, *, write=False):
         for source, url, syntax in upstreams:
             try:
                 source_rules = parse_upstream(download(url), syntax)
+                if filename == 'GitHub.list':
+                    source_rules = {rule for rule in source_rules if github_rule(rule)}
+                    if not source_rules:
+                        raise ValueError('No GitHub rules after filtering')
             except (OSError, ValueError) as error:
                 raise ValueError(f'{source}: {error}') from error
             for rule in source_rules:
@@ -141,7 +156,7 @@ def update(output_dir, *, write=False):
         sections.append('')
 
     if write and changes:
-        # Finish fetching and validating both lists before replacing any file.
+        # Finish fetching and validating every list before replacing any file.
         with TemporaryDirectory(dir=output_dir) as staging:
             staging = Path(staging)
             for path, content in changes.items():

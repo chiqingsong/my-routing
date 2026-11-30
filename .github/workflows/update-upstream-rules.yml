@@ -46,6 +46,7 @@ jobs:
           add-paths: |
             rules/X&Grok&Cursor.list
             rules/Siri.list
+            rules/GitHub.list
           title: Update upstream routing rules
           commit-message: Update upstream routing rules
           body-path: ${{ runner.temp }}/routing-update.md
