@@ -1,9 +1,12 @@
 // FlClash 会把原始订阅配置传入 main，脚本修改后再返回。
 const main = (config) => {
+  const vpnOutbound = 'VPN-Direct';
+  const vpnGroup = 'Company-VPN';
+  config.proxies = (config.proxies ?? []).filter(proxy => proxy.name !== vpnOutbound);
   // Keep rule-provider IDs stable. A route can use a remote rule set or an inline payload.
   const usRegion = '🇺🇸 美国';
   const usSelector = usRegion + '节点';
-  const originalGroups = config['proxy-groups'] || [];
+  const originalGroups = (config['proxy-groups'] ?? []).filter(group => group.name !== vpnGroup);
   const paoluz = originalGroups.find(group => /(?:^|\s)PAOLUZ$/i.test(group.name))?.name;
   const originalYouTube = originalGroups.find(group => group.name === 'YouTube');
   const youtubeRules = 'https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/YouTube/YouTube.list';
@@ -295,5 +298,17 @@ const main = (config) => {
     // Clear inherited resolver paths that could bypass this policy.
     fallback: [], 'fallback-filter': {}
   };
+
+  // Keep this outbound out of shared selectors. Local added rules can opt into it.
+  config.proxies.push({
+    name: vpnOutbound,
+    type: 'direct',
+    'interface-name': '以太网 2'
+  });
+  config['proxy-groups'].push({
+    name: vpnGroup,
+    type: 'select',
+    proxies: [vpnOutbound]
+  });
   return config;
 };
