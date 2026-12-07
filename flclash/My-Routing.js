@@ -323,5 +323,49 @@ const main = (config) => {
     },
     'skip-domain': ['Mijia Cloud', '+.push.apple.com']
   };
+  // Apply lige47's icons after creating all service, region and fallback groups.
+  const iconBase = 'https://raw.githubusercontent.com/lige47/lige_icon/main/icon/';
+  const groupIcons = [
+    [/^X \/ Grok \/ Cursor$/i, '04ProxySoft/grok.png'],
+    [/^YouTube$/i, '04ProxySoft/Youtube.png'],
+    [/^Google$/i, '04ProxySoft/google.png'],
+    [/^GitHub$/i, '04ProxySoft/github.png'],
+    [/^Siri$/i, '03CNSoft/siri.png'],
+    [/^Instagram$/i, '04ProxySoft/instagram.png'],
+    [/^Muse$/i, '04ProxySoft/Muse.png'],
+    [/^Threads$/i, '04ProxySoft/Threads.png'],
+    [/^WhatsApp$/i, '04ProxySoft/whatsapp.png'],
+    [/Telegram|电报/i, '04ProxySoft/telegram.png'],
+    [/^Non-US Brokers$/i, '04ProxySoft/longbridge.png'],
+    [/PAOLUZ/i, '05icon/rocket.png'],
+    [/海外\s*AI/i, '04ProxySoft/chatgpt(1).png'],
+    [/微软/, '03CNSoft/microsoft.png'],
+    [/苹果/, '03CNSoft/apple.png'],
+    [/Steam/i, '03CNSoft/steam.png'],
+    [/谷歌\s*FCM/i, '04ProxySoft/google(1).png'],
+    [/广告/, '05icon/ad.png'],
+    [/屏蔽/, '05icon/blacklist.png'],
+    [/绕过代理/, '05icon/direct.png'],
+    [/漏网之鱼/, '05icon/yu.png'],
+    [/自动选择/, '05icon/lightning.png'],
+    [/^Company-VPN$/i, '05icon/wangluo.png'],
+    [/国外媒体/, '05icon/quanqiu.png'],
+    [/Netflix/i, '04ProxySoft/netflix.png'],
+    [/Disney/i, '04ProxySoft/disney.png'],
+    [/香港(?:节点|自动)$/, '01Country/Hongkong.png'],
+    [/台湾(?:节点|自动)$/, '01Country/taiwan.png'],
+    [/日本(?:节点|自动)$/, '01Country/Japan(1).png'],
+    [/韩国(?:节点|自动)$/, '01Country/Korea.png'],
+    [/新加坡(?:节点|自动)$/, '01Country/singapore.png'],
+    [/美国(?:节点|自动|普通测速|倍率测速)$/, '01Country/US.png'],
+    [/马来西亚(?:节点|自动)$/, '01Country/Malaysia.png'],
+    [/德国(?:节点|自动)$/, '01Country/Germany.png'],
+    [/荷兰(?:节点|自动)$/, '01Country/Netherlands.png'],
+    [/英国(?:节点|自动)$/, '01Country/UnitedKingdom.png']
+  ];
+  for (const group of config['proxy-groups']) {
+    const match = groupIcons.find(([pattern]) => pattern.test(group.name));
+    if (match) group.icon = iconBase + match[1];
+  }
   return config;
 };
