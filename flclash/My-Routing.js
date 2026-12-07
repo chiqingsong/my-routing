@@ -310,5 +310,18 @@ const main = (config) => {
     type: 'select',
     proxies: [vpnOutbound]
   });
+  // Recover hostnames from supported connections and use them as the outbound destination.
+  config.sniffer = {
+    enable: true,
+    'force-dns-mapping': true,
+    'parse-pure-ip': true,
+    'override-destination': true,
+    sniff: {
+      HTTP: { ports: [80, '8080-8880'], 'override-destination': true },
+      TLS: { ports: [443, 8443] },
+      QUIC: { ports: [443, 8443] }
+    },
+    'skip-domain': ['Mijia Cloud', '+.push.apple.com']
+  };
   return config;
 };
