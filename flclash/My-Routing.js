@@ -294,7 +294,7 @@ const main = (config) => {
       'geosite:cn': [...directDoH]
     },
     // Use local DoH when a direct connection needs the destination IP.
-    'direct-nameserver': [...directDoH], 'direct-nameserver-follow-policy': false,
+    'direct-nameserver': [...directDoH], 'direct-nameserver-follow-policy': true,
     // Clear inherited resolver paths that could bypass this policy.
     fallback: [], 'fallback-filter': {}
   };
