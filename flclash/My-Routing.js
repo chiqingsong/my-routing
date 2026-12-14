@@ -8,11 +8,13 @@ const main = (config) => {
   const usSelector = usRegion + '节点';
   const originalGroups = (config['proxy-groups'] ?? []).filter(group => group.name !== vpnGroup);
   const paoluz = originalGroups.find(group => /(?:^|\s)PAOLUZ$/i.test(group.name))?.name;
-  // Only reuse a terminal DIRECT wrapper so adding it cannot introduce a group cycle.
+  // A merged subscription may offer extra exits in its bypass selector.
   const isDirectOnly = group =>
     group.type === 'select' && group.proxies?.length === 1 && group.proxies[0] === 'DIRECT' &&
     !group.use?.length && !group['include-all'] && !group['include-all-proxies'] && !group['include-all-providers'];
-  const bypass = originalGroups.find(group => /绕过代理\s*$/.test(group.name) && isDirectOnly(group))?.name;
+  const bypass = originalGroups.find(group =>
+    /绕过代理\s*$/.test(group.name) && group.type === 'select' && group.proxies?.includes('DIRECT')
+  )?.name;
   const originalYouTube = originalGroups.find(group => group.name === 'YouTube');
   const youtubeRules = 'https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/YouTube/YouTube.list';
   const googleGroup = 'Google';
@@ -90,32 +92,50 @@ const main = (config) => {
     ['🇬🇧 英国', /英国|英國|United Kingdom|Britain|\b(?:UK|GB)\b|🇬🇧/i],
     ['🌐 其他地区', null]
   ];
-  const regionNames = regions.map(([name]) => name + '节点');
+  const lowRate = '💸 低倍率';
+  const selectorLabels = [...regions.map(([name]) => name), lowRate];
+  const regionNames = selectorLabels.map(name => name + '节点');
   const displayOrder = [usRegion, '🇯🇵 日本', '🇸🇬 新加坡', '🇹🇼 台湾', '🇭🇰 香港'];
   const displayRegions = [
     ...displayOrder.map(name => regions.find(region => region[0] === name)),
     ...regions.filter(([name]) => !displayOrder.includes(name))
   ];
   const displayRegionNames = displayRegions.map(([name]) => name + '节点');
+  displayRegionNames.push(lowRate + '节点');
   const nodeRanks = new Map();
   const regionNodes = new Map();
   const proxyNodeNames = config.proxies
     .filter(proxy => !['direct', 'reject', 'dns', 'pass'].includes(proxy.type))
     .map(proxy => proxy.name);
   const infoLabel = /剩余流量|流量剩余|流量重置|距离下次重置|套餐到期|到期时间|官网地址|订阅地址|Traffic Left|Expire Date/i;
-  const nodeNames = [...new Set(proxyNodeNames.filter(name => !infoLabel.test(name)))];
+  // Match the original label, but always pass the full subscription name to Mihomo.
+  const labels = new Map();
+  const rates = new Map();
+  for (const node of proxyNodeNames) {
+    const label = node.normalize('NFKC').replace(/\s+·\s+.*$/, '').trim();
+    if (infoLabel.test(label)) continue;
+    labels.set(node, label);
+    const rate = label.match(/\[\s*(?:[x×]\s*)?(\d+(?:\.\d+)?)\s*(?:[x×倍])?\s*\]$/i)
+      ?? label.match(/(?:^|[^\d.])(\d+(?:\.\d+)?)\s*[x×倍]$/i);
+    if (rate) rates.set(node, Number(rate[1]));
+  }
+  const nodeNames = [...labels.keys()];
   for (const [rank, [name, pattern]] of displayRegions.entries()) {
-    const nodes = nodeNames.filter(node => pattern ? pattern.test(node) : !nodeRanks.has(node));
+    const nodes = nodeNames.filter(node => pattern ? pattern.test(labels.get(node)) : !nodeRanks.has(node));
     regionNodes.set(name, nodes);
     for (const node of nodes) {
       if (!nodeRanks.has(node)) nodeRanks.set(node, rank);
     }
   }
 
+  // Rate is independent of geography. Untagged nodes have no known multiplier.
+  const discounted = nodeNames.filter(node => rates.has(node) && rates.get(node) < 1);
+  regionNodes.set(lowRate, discounted.sort((a, b) => rates.get(a) - rates.get(b)));
+
   const usStandardAuto = usRegion + '普通测速';
   const usMultiplierAuto = usRegion + '倍率测速';
   const legacyRegionNames = regionNames.map(name => name.slice(name.indexOf(' ') + 1));
-  const autoNames = regions.map(([name]) => name + '自动');
+  const autoNames = selectorLabels.map(name => name + '自动');
   const managedRegionNames = new Set([
     ...regionNames, ...legacyRegionNames, ...autoNames, usStandardAuto, usMultiplierAuto
   ]);
@@ -124,7 +144,7 @@ const main = (config) => {
     interval: 300, timeout: 5000, lazy: true, 'expected-status': 204, hidden: true
   };
   const autoGroups = [];
-  const regionGroups = regions.map(([name]) => {
+  const regionGroups = selectorLabels.map(name => {
     const nodes = regionNodes.get(name);
     const selector = name + '节点';
     // Keep empty regions selectable without routing their traffic elsewhere.
@@ -136,9 +156,8 @@ const main = (config) => {
       const multiplier = [];
       let primary;
       for (const node of nodes) {
-        const label = node.normalize('NFKC').trim();
-        // Only a trailing numeric bracket is a multiplier. Classify it before checking D1–D4.
-        if (/\[\s*(?:[x×]\s*)?\d+(?:\.\d+)?\s*(?:[x×倍])?\s*\]$/i.test(label)) {
+        const label = labels.get(node);
+        if (rates.has(node)) {
           multiplier.push(node);
         } else {
           const slot = label.match(/(?:^|[^A-Za-z0-9])D([1-4])$/i)?.[1];
@@ -153,9 +172,10 @@ const main = (config) => {
         autoGroups.push({ ...healthCheck, name: tier, type: 'url-test', proxies: candidates, tolerance: 50 });
         tiers.push(tier);
       }
-      // Unknown labels remain available as manual picks.
-      if (!tiers.length) return { name: selector, type: 'select', proxies: ['REJECT', ...nodes] };
-      autoGroups.push({ ...healthCheck, name: automatic, type: 'fallback', proxies: tiers });
+      // Use a normal speed test for subscriptions with no recognized US tiers.
+      autoGroups.push(tiers.length
+        ? { ...healthCheck, name: automatic, type: 'fallback', proxies: tiers }
+        : { ...healthCheck, name: automatic, type: 'url-test', proxies: nodes, tolerance: 50 });
     } else {
       autoGroups.push({ ...healthCheck, name: automatic, type: 'url-test', proxies: nodes, tolerance: 50 });
     }
@@ -179,7 +199,7 @@ const main = (config) => {
       // Keep fixed DIRECT/REJECT wrappers and automatic test groups unchanged.
       const previous = (group.proxies || []).filter(name => !managedRegionNames.has(name));
       const fixed = previous.length === 1 && ['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS'].includes(previous[0]);
-      if (group.type !== 'select' || fixed) return group;
+      if (group.type !== 'select' || fixed || group.name === bypass) return group;
       const preferred = routes.find(route => route.name === group.name)?.preferred ??
         (group.name === paoluz ? usSelector : undefined);
       const sortedNodes = previous.filter(name => nodeRanks.has(name))
@@ -334,12 +354,22 @@ const main = (config) => {
   });
   // Bypass is a manual choice only. Keep it out of automatic checks and fallback tiers.
   if (bypass) {
+    // A path such as bypass -> manual selection -> region cannot point back to bypass.
+    const membersByGroup = new Map(config['proxy-groups'].map(group => [group.name, group.proxies ?? []]));
+    const reachable = new Set([bypass]);
+    for (const name of reachable) {
+      for (const member of membersByGroup.get(name) ?? []) {
+        if (membersByGroup.has(member)) reachable.add(member);
+      }
+    }
     const selectors = new Set([...names, ...regionNames, vpnGroup]);
     for (const group of config['proxy-groups']) {
       if (group.type !== 'select' || !selectors.has(group.name)) continue;
-      const members = (group.proxies ?? []).filter(member => member !== bypass);
+      const exit = reachable.has(group.name) ? 'DIRECT' : bypass;
+      const members = (group.proxies ?? []).filter(member => member !== bypass && member !== exit);
       const index = names.includes(group.name) ? displayRegionNames.length : members.length;
-      group.proxies = [...members.slice(0, index), bypass, ...members.slice(index)];
+      group.proxies = [...members.slice(0, index), exit, ...members.slice(index)];
+      if (group['default-selected'] === bypass) group['default-selected'] = exit;
     }
   }
   // Recover hostnames from supported connections and use them as the outbound destination.
@@ -396,7 +426,8 @@ const main = (config) => {
     [/德国(?:节点|自动)$/, '01Country/Germany.png'],
     [/荷兰(?:节点|自动)$/, '01Country/Netherlands.png'],
     [/英国(?:节点|自动)$/, '01Country/UnitedKingdom.png'],
-    [/其他地区(?:节点|自动)$/, '05icon/quanqiu.png']
+    [/其他地区(?:节点|自动)$/, '05icon/quanqiu.png'],
+    [/低倍率(?:节点|自动)$/, '05icon/liuliang.png']
   ];
   for (const group of config['proxy-groups']) {
     const match = groupIcons.find(([pattern]) => pattern.test(group.name));
