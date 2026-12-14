@@ -15,23 +15,56 @@ function build(nodes, groups = []) {
 }
 
 test('source suffixes preserve US tiers, full names, and independent rate filtering', () => {
-  const primary = '美国D3 · Source';
-  const standard = '美国D2 · Source';
+  const standard = [1, 2, 3, 4].map(n => '美国D' + n + ' · Source');
   const premium = '美国GIA [2.5] · Source';
   const cheap = '越南 [0.4] · Source';
-  const groups = build([primary, standard, premium, cheap, '日本 [1.0]', '剩余流量 [0.1]']);
+  const groups = build([...standard, premium, cheap, '日本 [1.0]', '剩余流量 [0.1]']);
   assert.equal(groups.get('🇺🇸 美国节点').proxies[0], '🇺🇸 美国自动');
-  assert.deepEqual(groups.get('🇺🇸 美国自动').proxies, [primary, '🇺🇸 美国普通测速', '🇺🇸 美国倍率测速']);
-  assert.deepEqual(groups.get('🇺🇸 美国普通测速').proxies, [standard]);
+  assert.equal(groups.get('🇺🇸 美国自动').type, 'fallback');
+  assert.deepEqual(groups.get('🇺🇸 美国自动').proxies, ['🇺🇸 美国普通测速', '🇺🇸 美国倍率测速']);
+  assert.deepEqual(groups.get('🇺🇸 美国普通测速').proxies, standard);
+  for (const tier of ['🇺🇸 美国普通测速', '🇺🇸 美国倍率测速']) {
+    assert.equal(groups.get(tier).type, 'url-test');
+    assert.equal(groups.get(tier).tolerance, 80);
+  }
   assert.deepEqual(groups.get('🇺🇸 美国倍率测速').proxies, [premium]);
   assert.deepEqual(groups.get('💸 低倍率自动').proxies, [cheap]);
   assert.deepEqual(groups.get('🌐 其他地区自动').proxies, [cheap]);
 });
 
-test('unknown US labels still get an automatic selector', () => {
-  const groups = build(['美国 West']);
-  assert.equal(groups.get('🇺🇸 美国自动').type, 'url-test');
-  assert.equal(groups.get('🇺🇸 美国节点').proxies[0], '🇺🇸 美国自动');
+test('multiple providers share US tiers without confusing rates, IDs or source labels', () => {
+  const cheap = ['US01 [0.5] · A', '[0.2x] USA-2', '美國 ０.６倍', '🇺🇸 x0.8'];
+  const standard = ['美国D3 · A', '美国D3 · B', 'us_003', 'United States [1.0]', 'US [02]', ...cheap];
+  const premium = ['🇺🇸 GIA [3]', 'USA01 2X', '[×2.5] US West', '美国 倍率：3', 'US 5倍 专线'];
+  const other = ['Busan', 'AUS', 'RUSSIA', '日本 · USA'];
+  const groups = build([...premium, ...standard, ...other]);
+  assert.deepEqual(groups.get('🇺🇸 美国普通测速').proxies, standard);
+  assert.deepEqual(groups.get('🇺🇸 美国倍率测速').proxies, premium);
+  assert.deepEqual(groups.get('💸 低倍率自动').proxies, [cheap[1], cheap[0], cheap[2], cheap[3]]);
+  assert.equal(groups.get('🇯🇵 日本自动').tolerance, 50);
+});
+
+test('a single US tier uses a speed test directly and empty regions still reject', () => {
+  for (const nodes of [['美国 West', 'US02'], ['美国 [2.5]', 'US 2x']]) {
+    const groups = build(nodes);
+    const auto = groups.get('🇺🇸 美国自动');
+    assert.equal(auto.type, 'url-test');
+    assert.equal(auto.tolerance, 80);
+    assert.deepEqual(auto.proxies, nodes);
+    assert.equal(groups.get('🇺🇸 美国节点').proxies[0], '🇺🇸 美国自动');
+    assert.equal(groups.has('🇺🇸 美国普通测速'), false);
+    assert.equal(groups.has('🇺🇸 美国倍率测速'), false);
+  }
+  assert.deepEqual(build(['日本']).get('🇺🇸 美国节点').proxies, ['REJECT']);
+});
+
+test('rate tags survive different placements and optional merge suffixes', () => {
+  const standard = ['[0.5] USA 01', 'US 02 · 1x', '🇺🇸 03 · 0.8倍 · B'];
+  const premium = ['US 04 · 2x', '【2.5】美国 05 · C', 'US [3.0] Premium'];
+  const groups = build([...standard, ...premium]);
+  assert.deepEqual(groups.get('🇺🇸 美国普通测速').proxies, standard);
+  assert.deepEqual(groups.get('🇺🇸 美国倍率测速').proxies, premium);
+  assert.deepEqual(groups.get('💸 低倍率自动').proxies, [standard[0], standard[2]]);
 });
 
 test('a mixed bypass selector can be reused without a cycle through the main group', () => {

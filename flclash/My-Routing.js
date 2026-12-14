@@ -85,7 +85,7 @@ const main = (config) => {
     ['🇯🇵 日本', /日本|Japan|\bJP\b|🇯🇵/i],
     ['🇰🇷 韩国', /韩国|韓國|Korea|\bKR\b|🇰🇷/i],
     ['🇸🇬 新加坡', /新加坡|Singapore|\bSG\b|🇸🇬/i],
-    [usRegion, /美国|美國|United States|USA|\bUS\b|🇺🇸/i],
+    [usRegion, /美国|美國|🇺🇸|(?:^|[^a-z])(?:United[ _-]+States|USA?)(?![a-z])/i],
     ['🇲🇾 马来西亚', /马来西亚|馬來西亞|Malaysia|\bMY\b|🇲🇾/i],
     ['🇩🇪 德国', /德国|德國|Germany|\bDE\b|🇩🇪/i],
     ['🇳🇱 荷兰', /荷兰|荷蘭|Netherlands|\bNL\b|🇳🇱/i],
@@ -108,16 +108,26 @@ const main = (config) => {
     .filter(proxy => !['direct', 'reject', 'dns', 'pass'].includes(proxy.type))
     .map(proxy => proxy.name);
   const infoLabel = /剩余流量|流量剩余|流量重置|距离下次重置|套餐到期|到期时间|官网地址|订阅地址|Traffic Left|Expire Date/i;
+  // Explicit rates and bracketed decimals may appear anywhere. Bare integers
+  // only count in trailing bracket tags, never in node IDs such as US01.
+  const readRate = label => {
+    const rate = label.match(/(?:^|[^a-z0-9.])(\d+(?:\.\d+)?)\s*(?:[x×]|倍(?:率)?)(?![a-z0-9])/i)
+      ?? label.match(/(?:^|[^a-z0-9.])(?:[x×]|倍率\s*[:=]?)\s*(\d+(?:\.\d+)?)(?![a-z0-9.])/i)
+      ?? label.match(/[\[【]\s*(\d+\.\d+)\s*[\]】]/)
+      ?? label.match(/\[\s*(0|[1-9]\d*)\s*\]$/);
+    return rate ? Number(rate[1]) : undefined;
+  };
   // Match the original label, but always pass the full subscription name to Mihomo.
   const labels = new Map();
   const rates = new Map();
   for (const node of proxyNodeNames) {
-    const label = node.normalize('NFKC').replace(/\s+·\s+.*$/, '').trim();
+    const parts = node.normalize('NFKC').trim().split(/\s+·\s+/);
+    if (parts.length > 1 && readRate(parts[parts.length - 1]) === undefined) parts.pop();
+    const label = parts.join(' · ');
     if (infoLabel.test(label)) continue;
     labels.set(node, label);
-    const rate = label.match(/\[\s*(?:[x×]\s*)?(\d+(?:\.\d+)?)\s*(?:[x×倍])?\s*\]$/i)
-      ?? label.match(/(?:^|[^\d.])(\d+(?:\.\d+)?)\s*[x×倍]$/i);
-    if (rate) rates.set(node, Number(rate[1]));
+    const rate = readRate(label);
+    if (rate !== undefined) rates.set(node, rate);
   }
   const nodeNames = [...labels.keys()];
   for (const [rank, [name, pattern]] of displayRegions.entries()) {
@@ -154,28 +164,21 @@ const main = (config) => {
     if (name === usRegion) {
       const standard = [];
       const multiplier = [];
-      let primary;
+      // Treat unmarked nodes as standard, regardless of provider or node ID.
       for (const node of nodes) {
-        const label = labels.get(node);
-        if (rates.has(node)) {
-          multiplier.push(node);
-        } else {
-          const slot = label.match(/(?:^|[^A-Za-z0-9])D([1-4])$/i)?.[1];
-          if (slot === '3') primary ??= node;
-          else if (slot) standard.push(node);
-        }
+        if ((rates.get(node) ?? 1) > 1) multiplier.push(node);
+        else standard.push(node);
       }
-
-      const tiers = primary ? [primary] : [];
-      for (const [tier, candidates] of [[usStandardAuto, standard], [usMultiplierAuto, multiplier]]) {
-        if (!candidates.length) continue;
-        autoGroups.push({ ...healthCheck, name: tier, type: 'url-test', proxies: candidates, tolerance: 50 });
-        tiers.push(tier);
+      const speedTest = { ...healthCheck, type: 'url-test', tolerance: 80 };
+      if (standard.length && multiplier.length) {
+        autoGroups.push(
+          { ...speedTest, name: usStandardAuto, proxies: standard },
+          { ...speedTest, name: usMultiplierAuto, proxies: multiplier },
+          { ...healthCheck, name: automatic, type: 'fallback', proxies: [usStandardAuto, usMultiplierAuto] }
+        );
+      } else {
+        autoGroups.push({ ...speedTest, name: automatic, proxies: nodes });
       }
-      // Use a normal speed test for subscriptions with no recognized US tiers.
-      autoGroups.push(tiers.length
-        ? { ...healthCheck, name: automatic, type: 'fallback', proxies: tiers }
-        : { ...healthCheck, name: automatic, type: 'url-test', proxies: nodes, tolerance: 50 });
     } else {
       autoGroups.push({ ...healthCheck, name: automatic, type: 'url-test', proxies: nodes, tolerance: 50 });
     }
