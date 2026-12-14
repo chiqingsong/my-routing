@@ -8,10 +8,16 @@ const main = (config) => {
   const usSelector = usRegion + '节点';
   const originalGroups = (config['proxy-groups'] ?? []).filter(group => group.name !== vpnGroup);
   const paoluz = originalGroups.find(group => /(?:^|\s)PAOLUZ$/i.test(group.name))?.name;
+  // Only reuse a terminal DIRECT wrapper so adding it cannot introduce a group cycle.
+  const isDirectOnly = group =>
+    group.type === 'select' && group.proxies?.length === 1 && group.proxies[0] === 'DIRECT' &&
+    !group.use?.length && !group['include-all'] && !group['include-all-proxies'] && !group['include-all-providers'];
+  const bypass = originalGroups.find(group => /绕过代理\s*$/.test(group.name) && isDirectOnly(group))?.name;
   const originalYouTube = originalGroups.find(group => group.name === 'YouTube');
   const youtubeRules = 'https://raw.githubusercontent.com/blackmatrix7/ios_rule_script/master/rule/Clash/YouTube/YouTube.list';
   const googleGroup = 'Google';
   const metaCubeXRules = 'https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/classical/';
+  const gameRules = 'https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/06ff293e02565adceef9aa92321efa2603f68f32/Clash/Ruleset/';
   const routes = [
     { name: 'X / Grok / Cursor', id: 'my-routing', file: 'X&Grok&Cursor.list', preferred: usSelector },
     { name: 'YouTube', id: 'my-routing-youtube', url: youtubeRules, preferred: originalYouTube ? undefined : paoluz, existing: originalYouTube },
@@ -51,7 +57,9 @@ const main = (config) => {
         { id: 'my-routing-schwab', url: 'https://raw.githubusercontent.com/forecho/broker-rules/main/Source/broker/schwab.conf' }
       ]
     },
-    { name: 'Non-US Brokers', id: 'non-us-brokers', file: 'Non-US-Brokers.list', preferred: 'DIRECT' }
+    { name: 'Non-US Brokers', id: 'non-us-brokers', file: 'Non-US-Brokers.list', preferred: 'DIRECT' },
+    { name: 'Steam', id: 'my-routing-steam', url: gameRules + 'Steam.list', preferred: paoluz ?? usSelector },
+    { name: 'Epic', id: 'my-routing-epic', url: gameRules + 'Epic.list', preferred: bypass ?? 'DIRECT' }
   ];
   // Multiple rule sources can share a single selector.
   const ruleRoutes = routes.flatMap(route =>
@@ -68,7 +76,7 @@ const main = (config) => {
     ...(config.proxies || []).map(proxy => proxy.name),
     'DIRECT' // 直连选项；如果订阅没有提供节点，则只剩此选项。
   ])];
-  // Region groups contain matching nodes only; each group is manually selectable.
+  // Keep the catch-all region last so it only gets nodes unmatched by all named regions.
   const regions = [
     ['🇭🇰 香港', /香港|Hong[ -]?Kong|\bHK\b|🇭🇰/i],
     ['🇹🇼 台湾', /台湾|台灣|Taiwan|\bTW\b|🇹🇼/i],
@@ -79,7 +87,8 @@ const main = (config) => {
     ['🇲🇾 马来西亚', /马来西亚|馬來西亞|Malaysia|\bMY\b|🇲🇾/i],
     ['🇩🇪 德国', /德国|德國|Germany|\bDE\b|🇩🇪/i],
     ['🇳🇱 荷兰', /荷兰|荷蘭|Netherlands|\bNL\b|🇳🇱/i],
-    ['🇬🇧 英国', /英国|英國|United Kingdom|Britain|\b(?:UK|GB)\b|🇬🇧/i]
+    ['🇬🇧 英国', /英国|英國|United Kingdom|Britain|\b(?:UK|GB)\b|🇬🇧/i],
+    ['🌐 其他地区', null]
   ];
   const regionNames = regions.map(([name]) => name + '节点');
   const displayOrder = [usRegion, '🇯🇵 日本', '🇸🇬 新加坡', '🇹🇼 台湾', '🇭🇰 香港'];
@@ -89,9 +98,18 @@ const main = (config) => {
   ];
   const displayRegionNames = displayRegions.map(([name]) => name + '节点');
   const nodeRanks = new Map();
-  for (const proxy of config.proxies || []) {
-    const rank = displayRegions.findIndex(([, pattern]) => pattern.test(proxy.name));
-    if (rank !== -1) nodeRanks.set(proxy.name, rank);
+  const regionNodes = new Map();
+  const proxyNodeNames = config.proxies
+    .filter(proxy => !['direct', 'reject', 'dns', 'pass'].includes(proxy.type))
+    .map(proxy => proxy.name);
+  const infoLabel = /剩余流量|流量剩余|流量重置|距离下次重置|套餐到期|到期时间|官网地址|订阅地址|Traffic Left|Expire Date/i;
+  const nodeNames = [...new Set(proxyNodeNames.filter(name => !infoLabel.test(name)))];
+  for (const [rank, [name, pattern]] of displayRegions.entries()) {
+    const nodes = nodeNames.filter(node => pattern ? pattern.test(node) : !nodeRanks.has(node));
+    regionNodes.set(name, nodes);
+    for (const node of nodes) {
+      if (!nodeRanks.has(node)) nodeRanks.set(node, rank);
+    }
   }
 
   const usStandardAuto = usRegion + '普通测速';
@@ -106,10 +124,8 @@ const main = (config) => {
     interval: 300, timeout: 5000, lazy: true, 'expected-status': 204, hidden: true
   };
   const autoGroups = [];
-  const regionGroups = regions.map(([name, pattern]) => {
-    const matches = (config.proxies || []).map(proxy => proxy.name)
-      .filter(node => pattern.test(node));
-    const nodes = [...new Set(matches)];
+  const regionGroups = regions.map(([name]) => {
+    const nodes = regionNodes.get(name);
     const selector = name + '节点';
     // Keep empty regions selectable without routing their traffic elsewhere.
     if (!nodes.length) return { name: selector, type: 'select', proxies: ['REJECT'] };
@@ -204,9 +220,7 @@ const main = (config) => {
     if (proxy.type === 'direct') protectedTargets.add(proxy.name);
   }
   for (const group of originalGroups) {
-    if (/海外\s*AI|(?:谷歌|google)\s*FCM/i.test(group.name) ||
-        (group.type === 'select' && group.proxies?.length === 1 && group.proxies[0] === 'DIRECT' &&
-          !group.use?.length && !group['include-all'] && !group['include-all-proxies'] && !group['include-all-providers'])) {
+    if (/海外\s*AI|(?:谷歌|google)\s*FCM/i.test(group.name) || isDirectOnly(group)) {
       protectedTargets.add(group.name);
     }
   }
@@ -246,10 +260,7 @@ const main = (config) => {
   ];
   // Reuse an automatic selector only when every candidate is a concrete proxy.
   // Never resolve proxy endpoints through this group: that would create a dependency loop.
-  const dnsNodes = (config.proxies || [])
-    .filter(proxy => !['direct', 'reject', 'dns', 'pass'].includes(proxy.type))
-    .map(proxy => proxy.name);
-  const dnsNodeSet = new Set(dnsNodes);
+  const dnsNodeSet = new Set(proxyNodeNames);
   let dnsGroup = config['proxy-groups'].find(group =>
     /自动选择|auto[ -]?select/i.test(group.name) && group.type === 'url-test' &&
     !group['include-all'] && !group['include-all-proxies'] &&
@@ -264,7 +275,7 @@ const main = (config) => {
         (group.use || []).length > 0 &&
         group.use.every(name => Object.prototype.hasOwnProperty.call(config['proxy-providers'] || {}, name)) &&
         (group.proxies || []).every(name => dnsNodeSet.has(name))) ||
-      (!dnsNodes.length && !Object.keys(config['proxy-providers'] || {}).length &&
+      (!proxyNodeNames.length && !Object.keys(config['proxy-providers'] || {}).length &&
         group.type === 'select' && JSON.stringify(group.proxies) === '["REJECT"]')
     )
   );
@@ -272,10 +283,10 @@ const main = (config) => {
     // Provider-only subscriptions can also supply nodes to the dedicated selector.
     const providerNames = Object.keys(config['proxy-providers'] || {});
     let name = '🌐 DNS 自动选择';
-    const occupied = new Set([...config['proxy-groups'].map(group => group.name), ...dnsNodes]);
+    const occupied = new Set([...config['proxy-groups'].map(group => group.name), ...proxyNodeNames]);
     for (let suffix = 2; occupied.has(name); suffix++) name = '🌐 DNS 自动选择 ' + suffix;
-    dnsGroup = dnsNodes.length || providerNames.length ? {
-      name, type: 'url-test', proxies: [...new Set(dnsNodes)],
+    dnsGroup = proxyNodeNames.length || providerNames.length ? {
+      name, type: 'url-test', proxies: [...new Set(proxyNodeNames)],
       ...(providerNames.length ? { use: providerNames, 'exclude-type': 'direct|reject' } : {}),
       url: 'https://www.gstatic.com/generate_204',
       interval: 300, timeout: 5000, tolerance: 50, lazy: true,
@@ -321,6 +332,16 @@ const main = (config) => {
     type: 'select',
     proxies: [vpnOutbound]
   });
+  // Bypass is a manual choice only. Keep it out of automatic checks and fallback tiers.
+  if (bypass) {
+    const selectors = new Set([...names, ...regionNames, vpnGroup]);
+    for (const group of config['proxy-groups']) {
+      if (group.type !== 'select' || !selectors.has(group.name)) continue;
+      const members = (group.proxies ?? []).filter(member => member !== bypass);
+      const index = names.includes(group.name) ? displayRegionNames.length : members.length;
+      group.proxies = [...members.slice(0, index), bypass, ...members.slice(index)];
+    }
+  }
   // Recover hostnames from supported connections and use them as the outbound destination.
   config.sniffer = {
     enable: true,
@@ -354,6 +375,7 @@ const main = (config) => {
     [/微软/, '03CNSoft/microsoft.png'],
     [/苹果/, '03CNSoft/apple.png'],
     [/Steam/i, '03CNSoft/steam.png'],
+    [/^Epic$/i, '04ProxySoft/epic.png'],
     [/谷歌\s*FCM/i, '04ProxySoft/google(1).png'],
     [/广告/, '05icon/ad.png'],
     [/屏蔽/, '05icon/blacklist.png'],
@@ -373,7 +395,8 @@ const main = (config) => {
     [/马来西亚(?:节点|自动)$/, '01Country/Malaysia.png'],
     [/德国(?:节点|自动)$/, '01Country/Germany.png'],
     [/荷兰(?:节点|自动)$/, '01Country/Netherlands.png'],
-    [/英国(?:节点|自动)$/, '01Country/UnitedKingdom.png']
+    [/英国(?:节点|自动)$/, '01Country/UnitedKingdom.png'],
+    [/其他地区(?:节点|自动)$/, '05icon/quanqiu.png']
   ];
   for (const group of config['proxy-groups']) {
     const match = groupIcons.find(([pattern]) => pattern.test(group.name));

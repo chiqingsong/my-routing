@@ -8,10 +8,11 @@
 
 - `X / Grok / Cursor`、`YouTube`、`Siri` 可以选择节点或地区组；对应规则优先于机场规则。
 - Google 组紧跟 YouTube，默认选美国节点。Google 通用规则使用内核的 Google GeoSite 分类；原订阅里的海外 AI、谷歌 FCM 和明确直连的域名仍按原订阅匹配。
-- 提供香港、台湾、日本、韩国、新加坡、美国、马来西亚、德国、荷兰、英国十个地区组，按节点名称识别地区。每组可手选节点，或选择组内自动测速；没有匹配节点的地区使用 `REJECT`。
-- 业务组先展示地区组，再按同样的地区顺序展示已有节点：美国、日本、新加坡、台湾、香港、韩国、马来西亚、德国、荷兰、英国。X / Grok / Cursor、Siri、PAOLUZ 默认选美国节点组。已有的手动选择优先。
+- 提供香港、台湾、日本、韩国、新加坡、美国、马来西亚、德国、荷兰、英国十个地区组，按节点名称识别地区。未匹配的节点归入「🌐 其他地区节点」。每组可手选节点，或选择组内自动测速；没有匹配节点的地区使用 `REJECT`。
+- 业务组先展示地区组，再按同样的地区顺序展示已有节点：美国、日本、新加坡、台湾、香港、韩国、马来西亚、德国、荷兰、英国、其他地区。X / Grok / Cursor、Siri、PAOLUZ 默认选美国节点组。已有的手动选择优先。
 - 美国自动组按顺序回退：D3 → D1/D2/D4 测速选优 → 带末尾数字倍率的美国节点测速选优。缺少节点的层级会跳过，其他美国节点仍可手选。
-- 自动组使用 300 秒间隔和懒测速；美国两个测速层的切换容差为 0 毫秒，其他地区为 50 毫秒。国外媒体、Netflix、DisneyPlus 组仅隐藏，规则仍保留。
+- 订阅提供仅含 `DIRECT` 的「绕过代理」组时，脚本会把它加入自建的手选组。自动测速和回退只使用节点或测速组。
+- 自动组使用 300 秒间隔和懒测速；测速组的切换容差为 50 毫秒。国外媒体、Netflix、DisneyPlus 组仅隐藏，规则仍保留。
 - 已接入的规则集每 24 小时更新；修改脚本后需在 FlClash 同步并重新应用。
 
 ## DNS
@@ -29,6 +30,7 @@
 | [TelegramSG.list](rules/TelegramSG.list)、[TelegramUS.list](rules/TelegramUS.list)、[TelegramEU.list](rules/TelegramEU.list) | [RzMY 区域映射与生成器](https://github.com/RzMY/Telegram-CIDR-Regions)、[RIPEstat 数据接口](https://stat.ripe.net/docs/data-api/api-endpoints/announced-prefixes) | 每日自动生成 |
 | US Brokers | [盈透](rules/IBKR.list)、[嘉信](https://github.com/forecho/broker-rules/blob/main/Source/broker/schwab.conf) | 盈透按[官方文档](https://www.interactivebrokers.com/support/faq/content/host-ports-documentation-1179651256)手动维护，嘉信直接引用上游。共用一个策略组，默认选美国节点组 |
 | [Non-US-Brokers.list](rules/Non-US-Brokers.list) | 长桥与 LongPort 域名 | 手动维护，新建组默认直连 |
+| Steam、Epic | ACL4SSR [Steam](https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/06ff293e02565adceef9aa92321efa2603f68f32/Clash/Ruleset/Steam.list)、[Epic](https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/06ff293e02565adceef9aa92321efa2603f68f32/Clash/Ruleset/Epic.list) | 固定版本。Steam 默认跟随 PAOLUZ，缺少时选美国节点组。Epic 默认选绕过代理，缺少时选 DIRECT |
 
 Siri 清单也包含 Apple Relay 等服务，覆盖范围不限于 Siri。Telegram SG、US、EU 已接入脚本，默认分别选择新加坡、美国、德国地区组，可手动更换出口；三份规则均优先于机场规则。
 
