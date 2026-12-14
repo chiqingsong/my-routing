@@ -79,3 +79,54 @@ test('a mixed bypass selector can be reused without a cycle through the main gro
   assert.ok(!groups.get('🇺🇸 美国节点').proxies.includes(bypass));
   assert.ok(groups.get('🇺🇸 美国节点').proxies.includes('DIRECT'));
 });
+
+test('dynamic airport groups match region level and disappear when an airport is removed', () => {
+  const bypass = '🎯 绕过代理';
+  const initialNodes = [
+    '🇭🇰 香港01 · PaoluzX',
+    '🇺🇸 美国01 · PaoluzX',
+    '🇯🇵 日本01 · iKuuu',
+    '剩余流量 100GB · EmptySub'
+  ];
+  const initialConfig = main({
+    proxies: initialNodes.map(name => ({ name, type: 'ss' })),
+    'proxy-groups': [
+      { name: bypass, type: 'select', proxies: ['DIRECT', 'Manual'] },
+      { name: 'Manual', type: 'select', proxies: initialNodes }
+    ]
+  });
+  const initial = new Map(structuredClone(initialConfig['proxy-groups']).map(group => [group.name, group]));
+
+  assert.equal(initial.has('✈️ PaoluzX节点'), true);
+  assert.equal(initial.has('✈️ iKuuu节点'), true);
+  assert.equal(initial.has('✈️ EmptySub节点'), false);
+  // Sorted by region display order (US before HK), with hidden auto test group first and cycle-safe DIRECT exit.
+  assert.deepEqual(initial.get('✈️ PaoluzX节点').proxies, [
+    '✈️ PaoluzX自动',
+    '🇺🇸 美国01 · PaoluzX',
+    '🇭🇰 香港01 · PaoluzX',
+    'DIRECT'
+  ]);
+  assert.equal(initial.get('✈️ PaoluzX自动').type, 'url-test');
+  assert.equal(initial.get('✈️ PaoluzX自动').hidden, true);
+  // Available alongside region groups inside business selectors, before bypass.
+  const googleProxies = initial.get('Google').proxies;
+  assert.ok(googleProxies.includes('✈️ PaoluzX节点'));
+  assert.ok(googleProxies.includes('✈️ iKuuu节点'));
+  assert.ok(googleProxies.indexOf('✈️ iKuuu节点') < googleProxies.indexOf(bypass));
+
+  // Remove iKuuu and re-apply even on an already-processed config: old airport groups must disappear.
+  const updatedConfig = main({
+    ...initialConfig,
+    proxies: initialConfig.proxies.filter(proxy => !proxy.name.includes('iKuuu'))
+  });
+  const updated = new Map(structuredClone(updatedConfig['proxy-groups']).map(group => [group.name, group]));
+  assert.equal(updated.has('✈️ PaoluzX节点'), true);
+  assert.equal(updated.has('✈️ iKuuu节点'), false);
+  assert.equal(updated.has('✈️ iKuuu自动'), false);
+  assert.equal(updated.get('Google').proxies.includes('✈️ iKuuu节点'), false);
+
+  // Subscriptions without airport suffixes create no airport groups.
+  const plain = build(['🇺🇸 美国01', '🇯🇵 日本01']);
+  assert.equal([...plain.keys()].some(name => name.startsWith('✈️ ')), false);
+});

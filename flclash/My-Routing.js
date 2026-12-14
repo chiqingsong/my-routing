@@ -120,14 +120,22 @@ const main = (config) => {
   // Match the original label, but always pass the full subscription name to Mihomo.
   const labels = new Map();
   const rates = new Map();
+  const airportNodes = new Map();
   for (const node of proxyNodeNames) {
     const parts = node.normalize('NFKC').trim().split(/\s+·\s+/);
-    if (parts.length > 1 && readRate(parts[parts.length - 1]) === undefined) parts.pop();
+    let airport;
+    if (parts.length > 1 && readRate(parts[parts.length - 1]) === undefined) {
+      airport = parts.pop();
+    }
     const label = parts.join(' · ');
     if (infoLabel.test(label)) continue;
     labels.set(node, label);
     const rate = readRate(label);
     if (rate !== undefined) rates.set(node, rate);
+    if (airport) {
+      if (!airportNodes.has(airport)) airportNodes.set(airport, []);
+      airportNodes.get(airport).push(node);
+    }
   }
   const nodeNames = [...labels.keys()];
   for (const [rank, [name, pattern]] of displayRegions.entries()) {
@@ -149,6 +157,9 @@ const main = (config) => {
   const managedRegionNames = new Set([
     ...regionNames, ...legacyRegionNames, ...autoNames, usStandardAuto, usMultiplierAuto
   ]);
+  const airportPrefix = '✈️ ';
+  const isManagedAirport = name => /^✈️ .+(?:节点|自动)$/.test(name);
+  const isManagedGroup = name => managedRegionNames.has(name) || isManagedAirport(name);
   const healthCheck = {
     url: 'https://www.gstatic.com/generate_204',
     interval: 300, timeout: 5000, lazy: true, 'expected-status': 204, hidden: true
@@ -184,14 +195,24 @@ const main = (config) => {
     }
     return { name: selector, type: 'select', proxies: [automatic, ...nodes] };
   });
+  // Dynamic per-airport selectors at the same level as region groups; removed airports disappear automatically.
+  const airportGroups = [...airportNodes.entries()].map(([airport, nodes]) => {
+    const sorted = [...nodes].sort((a, b) => (nodeRanks.get(a) ?? Infinity) - (nodeRanks.get(b) ?? Infinity));
+    const selector = airportPrefix + airport + '节点';
+    const automatic = airportPrefix + airport + '自动';
+    autoGroups.push({ ...healthCheck, name: automatic, type: 'url-test', proxies: sorted, tolerance: 50 });
+    return { name: selector, type: 'select', proxies: [automatic, ...sorted] };
+  });
+  const airportNames = airportGroups.map(group => group.name);
+  const displayGroupNames = [...displayRegionNames, ...airportNames];
   const businessGroups = [
     ...routes.map(route => route.existing ?? {
       name: route.name, type: 'select',
-      proxies: route.preferred && !managedRegionNames.has(route.preferred) && !choices.includes(route.preferred)
+      proxies: route.preferred && !isManagedGroup(route.preferred) && !choices.includes(route.preferred)
         ? [route.preferred, ...choices]
         : [...choices]
     }),
-    ...groups.filter(group => !managedRegionNames.has(group.name))
+    ...groups.filter(group => !isManagedGroup(group.name))
   ];
   config['proxy-groups'] = [
     ...businessGroups.map(group => {
@@ -200,7 +221,7 @@ const main = (config) => {
         group = { ...group, hidden: true };
       }
       // Keep fixed DIRECT/REJECT wrappers and automatic test groups unchanged.
-      const previous = (group.proxies || []).filter(name => !managedRegionNames.has(name));
+      const previous = (group.proxies || []).filter(name => !isManagedGroup(name));
       const fixed = previous.length === 1 && ['DIRECT', 'REJECT', 'REJECT-DROP', 'PASS'].includes(previous[0]);
       if (group.type !== 'select' || fixed || group.name === bypass) return group;
       const preferred = routes.find(route => route.name === group.name)?.preferred ??
@@ -212,10 +233,11 @@ const main = (config) => {
         ...group,
         // Display order is independent of the default used by a fresh selector.
         'default-selected': preferred ?? group['default-selected'] ?? previous[0] ?? regionNames[0],
-        proxies: [...new Set([...displayRegionNames, ...sortedNodes, ...rest])]
+        proxies: [...new Set([...displayGroupNames, ...sortedNodes, ...rest])]
       };
     }),
     ...regionGroups,
+    ...airportGroups,
     ...autoGroups
   ];
 
@@ -365,12 +387,12 @@ const main = (config) => {
         if (membersByGroup.has(member)) reachable.add(member);
       }
     }
-    const selectors = new Set([...names, ...regionNames, vpnGroup]);
+    const selectors = new Set([...names, ...regionNames, ...airportNames, vpnGroup]);
     for (const group of config['proxy-groups']) {
       if (group.type !== 'select' || !selectors.has(group.name)) continue;
       const exit = reachable.has(group.name) ? 'DIRECT' : bypass;
       const members = (group.proxies ?? []).filter(member => member !== bypass && member !== exit);
-      const index = names.includes(group.name) ? displayRegionNames.length : members.length;
+      const index = names.includes(group.name) ? displayGroupNames.length : members.length;
       group.proxies = [...members.slice(0, index), exit, ...members.slice(index)];
       if (group['default-selected'] === bypass) group['default-selected'] = exit;
     }
@@ -430,7 +452,8 @@ const main = (config) => {
     [/荷兰(?:节点|自动)$/, '01Country/Netherlands.png'],
     [/英国(?:节点|自动)$/, '01Country/UnitedKingdom.png'],
     [/其他地区(?:节点|自动)$/, '05icon/quanqiu.png'],
-    [/低倍率(?:节点|自动)$/, '05icon/liuliang.png']
+    [/低倍率(?:节点|自动)$/, '05icon/liuliang.png'],
+    [/^✈️ .+(?:节点|自动)$/, '05icon/rocket.png']
   ];
   for (const group of config['proxy-groups']) {
     const match = groupIcons.find(([pattern]) => pattern.test(group.name));
