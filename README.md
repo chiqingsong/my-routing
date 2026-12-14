@@ -27,6 +27,7 @@
 | [GitHub.list](rules/GitHub.list) | [MetaCubeX GitHub](https://github.com/MetaCubeX/meta-rules-dat/blob/meta/geo/geosite/classical/github.list) | 每周检查，有变化时开 PR。策略组排在 Google 后，默认选美国节点 |
 | [Siri.list](rules/Siri.list) | [ddgksf2013](https://github.com/ddgksf2013/Filter/blob/master/AppleIntelligence.list)、[RocM301](https://github.com/RocM301/Apple-Rule/blob/main/Apple-AI.list) | 每周检查，有变化时开 PR |
 | [TelegramSG.list](rules/TelegramSG.list)、[TelegramUS.list](rules/TelegramUS.list)、[TelegramEU.list](rules/TelegramEU.list) | [RzMY 区域映射与生成器](https://github.com/RzMY/Telegram-CIDR-Regions)、[RIPEstat 数据接口](https://stat.ripe.net/docs/data-api/api-endpoints/announced-prefixes) | 每日自动生成 |
+| US Brokers | [盈透](rules/IBKR.list)、[嘉信](https://github.com/forecho/broker-rules/blob/main/Source/broker/schwab.conf) | 盈透按[官方文档](https://www.interactivebrokers.com/support/faq/content/host-ports-documentation-1179651256)手动维护，嘉信直接引用上游。共用一个策略组，默认选美国节点组 |
 | [Non-US-Brokers.list](rules/Non-US-Brokers.list) | 长桥与 LongPort 域名 | 手动维护，新建组默认直连 |
 
 Siri 清单也包含 Apple Relay 等服务，覆盖范围不限于 Siri。Telegram SG、US、EU 已接入脚本，默认分别选择新加坡、美国、德国地区组，可手动更换出口；三份规则均优先于机场规则。

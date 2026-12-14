@@ -44,8 +44,19 @@ const main = (config) => {
     { name: 'Telegram SG', id: 'telegram-sg', file: 'TelegramSG.list', preferred: '🇸🇬 新加坡节点' },
     { name: 'Telegram US', id: 'telegram-us', file: 'TelegramUS.list', preferred: usSelector },
     { name: 'Telegram EU', id: 'telegram-eu', file: 'TelegramEU.list', preferred: '🇩🇪 德国节点' },
+    {
+      name: 'US Brokers', preferred: usSelector,
+      sources: [
+        { id: 'my-routing-ibkr', file: 'IBKR.list' },
+        { id: 'my-routing-schwab', url: 'https://raw.githubusercontent.com/forecho/broker-rules/main/Source/broker/schwab.conf' }
+      ]
+    },
     { name: 'Non-US Brokers', id: 'non-us-brokers', file: 'Non-US-Brokers.list', preferred: 'DIRECT' }
   ];
+  // Multiple rule sources can share a single selector.
+  const ruleRoutes = routes.flatMap(route =>
+    route.sources ? route.sources.map(source => ({ ...source, name: route.name })) : [route]
+  );
   const base = 'https://raw.githubusercontent.com/chiqingsong/my-routing/main/rules/';
   const names = routes.map(route => route.name);
 
@@ -171,7 +182,7 @@ const main = (config) => {
 
   // Keep existing providers and refresh managed remote lists every 24 hours.
   const providers = { ...(config['rule-providers'] || {}) };
-  for (const route of routes) {
+  for (const route of ruleRoutes) {
     if (!route.id) continue;
     if (route.payload) {
       providers[route.id] = { type: 'inline', behavior: 'classical', payload: route.payload };
@@ -201,8 +212,8 @@ const main = (config) => {
   }
 
   // Replace the airport's broad Google rule and remove previously injected rules on reapplication.
-  const ids = new Set(routes.map(route => route.id).filter(Boolean));
-  const additionalRules = new Set(routes.flatMap(route => route.additionalRules ?? []));
+  const ids = new Set(ruleRoutes.map(route => route.id).filter(Boolean));
+  const additionalRules = new Set(ruleRoutes.flatMap(route => route.additionalRules ?? []));
   const originalRules = (config.rules || []).filter(rule => {
     if (additionalRules.has(rule) || rule === scopedGoogle + ',' + googleGroup) return false;
     const [type, value] = rule.split(',').map(part => part.trim());
@@ -225,7 +236,7 @@ const main = (config) => {
   }
   config['rule-providers'] = providers;
   config.rules = [
-    ...routes.flatMap(route => [
+    ...ruleRoutes.flatMap(route => [
       ...(route.additionalRules ?? []),
       route.id
         ? 'RULE-SET,' + route.id + ',' + route.name
@@ -336,6 +347,7 @@ const main = (config) => {
     [/^Threads$/i, '04ProxySoft/Threads.png'],
     [/^WhatsApp$/i, '04ProxySoft/whatsapp.png'],
     [/Telegram|电报/i, '04ProxySoft/telegram.png'],
+    [/^US Brokers$/i, '01Country/US.png'],
     [/^Non-US Brokers$/i, '04ProxySoft/longbridge.png'],
     [/PAOLUZ/i, '05icon/rocket.png'],
     [/海外\s*AI/i, '04ProxySoft/chatgpt(1).png'],
