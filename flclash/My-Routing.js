@@ -334,7 +334,7 @@ const main = (config) => {
     },
     'skip-domain': ['Mijia Cloud', '+.push.apple.com']
   };
-  // Apply lige47's icons after creating all service, region and fallback groups.
+  // Resolve relative icon paths against lige47's library.
   const iconBase = 'https://raw.githubusercontent.com/lige47/lige_icon/main/icon/';
   const groupIcons = [
     [/^X \/ Grok \/ Cursor$/i, '04ProxySoft/grok.png'],
@@ -347,7 +347,7 @@ const main = (config) => {
     [/^Threads$/i, '04ProxySoft/Threads.png'],
     [/^WhatsApp$/i, '04ProxySoft/whatsapp.png'],
     [/Telegram|电报/i, '04ProxySoft/telegram.png'],
-    [/^US Brokers$/i, '01Country/US.png'],
+    [/^US Brokers$/i, 'https://www.interactivebrokers.com/images/web/favicons/home-screen-icon-192x192.png'],
     [/^Non-US Brokers$/i, '04ProxySoft/longbridge.png'],
     [/PAOLUZ/i, '05icon/rocket.png'],
     [/海外\s*AI/i, '04ProxySoft/chatgpt(1).png'],
@@ -377,7 +377,7 @@ const main = (config) => {
   ];
   for (const group of config['proxy-groups']) {
     const match = groupIcons.find(([pattern]) => pattern.test(group.name));
-    if (match) group.icon = iconBase + match[1];
+    if (match) group.icon = match[1].startsWith('https://') ? match[1] : iconBase + match[1];
   }
   return config;
 };
