@@ -89,7 +89,7 @@ const GROUP_ICONS = [
   [/^US Brokers$/i, 'https://www.interactivebrokers.com/images/web/favicons/home-screen-icon-192x192.png'],
   [/^Non-US Brokers$/i, '04ProxySoft/longbridge.png'],
   [/PAOLUZ/i, '05icon/rocket.png'],
-  [/海外\s*AI/i, '04ProxySoft/chatgpt(1).png'],
+  [/^AI$|海外\s*AI|AI\s*服务/i, '04ProxySoft/chatgpt(1).png'],
   [/微软/, '03CNSoft/microsoft.png'],
   [/苹果/, '03CNSoft/apple.png'],
   [/Steam/i, '03CNSoft/steam.png'],
@@ -129,8 +129,16 @@ const isDirectOnly = group =>
 // Keep rule-provider IDs stable. A route can use a remote rule set or an inline payload.
 const buildRoutes = ({ paoluz, bypass, originalYouTube }) => [
   { name: 'X / Grok / Cursor', id: 'my-routing', file: 'X&Grok&Cursor.list', preferred: US_SELECTOR },
+  {
+    name: 'AI', id: 'my-routing-ai', url: METACUBEX_RULES + 'category-ai-!cn.yaml',
+    format: 'yaml', preferred: US_SELECTOR, rulePriority: 1,
+    additionalRules: [
+      'DOMAIN,jetski-webchannel.googleapis.com,AI',
+      'DOMAIN-SUFFIX,udify.app,AI'
+    ]
+  },
   { name: 'YouTube', id: 'my-routing-youtube', url: YOUTUBE_RULES, preferred: originalYouTube ? undefined : paoluz, existing: originalYouTube },
-  { name: GOOGLE_GROUP, preferred: US_SELECTOR },
+  { name: GOOGLE_GROUP, preferred: US_SELECTOR, rulePriority: 2 },
   { name: 'GitHub', id: 'my-routing-github', file: 'GitHub.list', preferred: US_SELECTOR },
   { name: 'Siri', id: 'my-routing-siri', file: 'Siri.list', preferred: US_SELECTOR },
   {
@@ -368,9 +376,13 @@ const applyBypassExit = ({ config, bypass, routeNames, airportNames, displayGrou
 
 const applyRulesAndProviders = (config, routes, originalGroups) => {
   // Multiple rule sources can share a single selector.
-  const ruleRoutes = routes.flatMap(route =>
-    route.sources ? route.sources.map(source => ({ ...source, name: route.name })) : [route]
-  );
+  // Order rules by specificity: dedicated services first, then broad AI, then broad Google.
+  const ruleRoutes = routes
+    .map((route, order) => ({ route, order }))
+    .sort((a, b) => (a.route.rulePriority ?? 0) - (b.route.rulePriority ?? 0) || a.order - b.order)
+    .flatMap(({ route }) =>
+      route.sources ? route.sources.map(source => ({ ...source, name: route.name })) : [route]
+    );
 
   // Keep existing providers and refresh managed remote lists every 24 hours.
   const providers = { ...(config['rule-providers'] || {}) };
@@ -397,7 +409,7 @@ const applyRulesAndProviders = (config, routes, originalGroups) => {
     if (proxy.type === 'direct') protectedTargets.add(proxy.name);
   }
   for (const group of originalGroups) {
-    if (/海外\s*AI|(?:谷歌|google)\s*FCM/i.test(group.name) || isDirectOnly(group)) {
+    if (/海外\s*AI|AI\s*服务|(?:谷歌|google)\s*FCM/i.test(group.name) || isDirectOnly(group)) {
       protectedTargets.add(group.name);
     }
   }

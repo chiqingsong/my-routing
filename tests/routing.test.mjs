@@ -160,3 +160,36 @@ test('re-applying main is idempotent and preserves Google exceptions, DNS and ic
   assert.ok(groups.get('✈️ PaoluzX节点').icon.endsWith('05icon/rocket.png'));
   assert.ok(groups.get('✈️ iKuuu节点').icon.endsWith('05icon/rocket.png'));
 });
+
+test('unified AI group uses MetaCubeX ruleset with proper precedence and protects AI 服务', () => {
+  const result = structuredClone(main({
+    proxies: [{ name: '🇺🇸 美国D1 · PaoluzX', type: 'ss' }],
+    'proxy-groups': [
+      { name: '🔷 AI 服务', type: 'select', proxies: ['🇺🇸 美国D1 · PaoluzX'] }
+    ],
+    rules: [
+      'DOMAIN-SUFFIX,ai.azure.com,🔷 AI 服务',
+      'GEOSITE,google,🔷 AI 服务'
+    ]
+  }));
+  const groups = new Map(result['proxy-groups'].map(group => [group.name, group]));
+  assert.equal(groups.get('AI')['default-selected'], '🇺🇸 美国节点');
+  assert.ok(groups.get('AI').icon.endsWith('04ProxySoft/chatgpt(1).png'));
+  assert.ok(groups.get('🔷 AI 服务').icon.endsWith('04ProxySoft/chatgpt(1).png'));
+
+  const aiProvider = result['rule-providers']['my-routing-ai'];
+  assert.equal(aiProvider.format, 'yaml');
+  assert.ok(aiProvider.url.endsWith('/category-ai-!cn.yaml'));
+  assert.deepEqual(
+    result['rule-providers']['my-routing-google-exceptions'].payload,
+    ['DOMAIN-SUFFIX,ai.azure.com']
+  );
+
+  // Dedicated service routes must precede broad AI, which must precede broad Google.
+  const idx = rule => result.rules.findIndex(r => r.includes(rule));
+  assert.ok(idx('RULE-SET,my-routing,X / Grok / Cursor') < idx('RULE-SET,my-routing-ai,AI'));
+  assert.ok(idx('RULE-SET,my-routing-github,GitHub') < idx('RULE-SET,my-routing-ai,AI'));
+  assert.ok(idx('RULE-SET,my-routing-muse,Muse') < idx('RULE-SET,my-routing-ai,AI'));
+  assert.ok(idx('DOMAIN,jetski-webchannel.googleapis.com,AI') < idx('GEOSITE,google'));
+  assert.ok(idx('RULE-SET,my-routing-ai,AI') < idx('GEOSITE,google'));
+});
