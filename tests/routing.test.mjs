@@ -130,3 +130,33 @@ test('dynamic airport groups match region level and disappear when an airport is
   const plain = build(['🇺🇸 美国01', '🇯🇵 日本01']);
   assert.equal([...plain.keys()].some(name => name.startsWith('✈️ ')), false);
 });
+
+test('re-applying main is idempotent and preserves Google exceptions, DNS and icons', () => {
+  const input = {
+    proxies: [
+      { name: '🇺🇸 美国D1 · PaoluzX', type: 'ss' },
+      { name: '🇯🇵 日本01 [0.5] · iKuuu', type: 'ss' }
+    ],
+    'proxy-groups': [
+      { name: '海外 AI', type: 'select', proxies: ['🇺🇸 美国D1 · PaoluzX'] },
+      { name: '谷歌 FCM', type: 'select', proxies: ['DIRECT'] },
+      { name: '♻️ 自动选择', type: 'url-test', proxies: ['🇺🇸 美国D1 · PaoluzX', '🇯🇵 日本01 [0.5] · iKuuu'] }
+    ],
+    rules: [
+      'DOMAIN-SUFFIX,openai.com,海外 AI',
+      'DOMAIN-SUFFIX,mtalk.google.com,谷歌 FCM',
+      'GEOSITE,google,海外 AI',
+      'MATCH,海外 AI'
+    ]
+  };
+  const first = structuredClone(main(structuredClone(input)));
+  const second = structuredClone(main(structuredClone(first)));
+  assert.deepEqual(second, first);
+
+  const exceptions = first['rule-providers']['my-routing-google-exceptions'];
+  assert.deepEqual(exceptions.payload, ['DOMAIN-SUFFIX,openai.com', 'DOMAIN-SUFFIX,mtalk.google.com']);
+  assert.ok(first.dns.nameserver.every(url => url.endsWith('#♻️ 自动选择')));
+  const groups = new Map(first['proxy-groups'].map(group => [group.name, group]));
+  assert.ok(groups.get('✈️ PaoluzX节点').icon.endsWith('05icon/rocket.png'));
+  assert.ok(groups.get('✈️ iKuuu节点').icon.endsWith('05icon/rocket.png'));
+});
