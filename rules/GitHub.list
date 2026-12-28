@@ -3,10 +3,8 @@
 # License: GPL-3.0 (see LICENSE-GitHub-rules)
 # Modified 2026-11-30: Excluded npm, Atom and non-domain-matching rules.
 # Rule sources: MetaCubeX/GitHub
-DOMAIN,copilot-proxy.githubusercontent.com
 DOMAIN,copilot-telemetry-service.githubusercontent.com
 DOMAIN,copilot-telemetry.githubusercontent.com
-DOMAIN,copilot-workspace.githubnext.com
 DOMAIN,copilotprodattachments.blob.core.windows.net
 DOMAIN,github-api.arkoselabs.com
 DOMAIN,github-cloud.s3.amazonaws.com
